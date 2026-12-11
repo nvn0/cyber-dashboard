@@ -1,513 +1,484 @@
+
 <script>
     import { onMount } from 'svelte';
+    import './style.css';
 
-    const API_INTERVAL = 2500;
+    let page = $state('overview');
 
-    let metrics = $state(null);
-    let traffic = $state(null);
-    let apiOnline = $state(false);
-    let lastUpdate = $state(null);
+    let overview = $state({
+        vulnerabilities: 0,
+        exploited: 0,
+        news: 0,
+        releases: 0
+    });
+
+    let vulnerabilities = $state([]);
+    let sources = $state([]);
+
+    let search = $state('');
+    let exploitedOnly = $state(false);
+
+    let loading = $state(true);
     let error = $state('');
+    let lastUpdated = $state(null);
 
-    let selectedPeriod = $state('Live');
-
-    async function fetchJSON(endpoint) {
-        const response = await fetch(endpoint);
+    async function fetchJSON(url) {
+        const response = await fetch(url);
+        const body = await response.text();
 
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            throw new Error(
+                `${url}: HTTP ${response.status} - ${body}`
+            );
         }
 
-        return response.json();
+        if (!body.trim()) {
+            throw new Error(`${url}: empty response body`);
+        }
+
+        try {
+            return JSON.parse(body);
+        } catch (err) {
+            throw new Error(
+                `${url}: invalid JSON response: ${body.slice(0, 200)}`
+            );
+        }
     }
 
     async function refresh() {
         try {
-            const [newMetrics, newTraffic, health] = await Promise.all([
-                fetchJSON('/api/metrics'),
-                fetchJSON('/api/traffic'),
-                fetchJSON('/api/health')
+            const [stats, vulns, sourceList] = await Promise.all([
+                fetchJSON('/api/overview'),
+                fetchJSON('/api/vulnerabilities?limit=100'),
+                fetchJSON('/api/sources')
             ]);
 
-            metrics = newMetrics;
-            traffic = newTraffic;
-            apiOnline = health.status === 'ok';
-            lastUpdate = new Date();
+            overview = stats;
+            vulnerabilities = vulns;
+            sources = sourceList;
+
             error = '';
+            lastUpdated = new Date();
         } catch (err) {
-            apiOnline = false;
             error = err.message;
+        } finally {
+            loading = false;
         }
+    }
+
+    let filteredVulnerabilities = $derived(
+        vulnerabilities.filter(v => {
+            const term = search.toLowerCase();
+
+            const matchesSearch =
+                !term ||
+                v.cveId.toLowerCase().includes(term) ||
+                v.description.toLowerCase().includes(term) ||
+                v.vendor.toLowerCase().includes(term) ||
+                v.product.toLowerCase().includes(term);
+
+            const matchesExploited =
+                !exploitedOnly || v.exploited;
+
+            return matchesSearch && matchesExploited;
+        })
+    );
+
+    function formatDate(value) {
+        if (!value) return '—';
+
+        return new Date(value).toLocaleString('pt-PT', {
+            dateStyle: 'medium'
+        });
+    }
+
+    function severityClass(severity) {
+        return (severity || 'unknown').toLowerCase();
     }
 
     onMount(() => {
         refresh();
 
-        const interval = setInterval(refresh, API_INTERVAL);
+        const interval = setInterval(refresh, 5000);
 
         return () => clearInterval(interval);
     });
-
-    function percentage(value, total) {
-        if (!total) return 0;
-        return Math.min(100, Math.max(0, (value / total) * 100));
-    }
-
-    function formatBytes(value) {
-        return `${value.toFixed(1)} GB`;
-    }
-
-    function formatMbps(value) {
-        return `${value.toFixed(1)} Mbps`;
-    }
-
-    function formatNumber(value) {
-        return new Intl.NumberFormat('en-US').format(value ?? 0);
-    }
-
-    function formatUptime(seconds) {
-        const days = Math.floor(seconds / 86400);
-        const hours = Math.floor((seconds % 86400) / 3600);
-        const minutes = Math.floor((seconds % 3600) / 60);
-        const secs = seconds % 60;
-
-        if (days > 0) return `${days}d ${hours}h ${minutes}m`;
-        if (hours > 0) return `${hours}h ${minutes}m ${secs}s`;
-
-        return `${minutes}m ${secs}s`;
-    }
-
-    function chartPoints(history, width = 600, height = 150) {
-        if (!history?.length) return '';
-
-        const values = history.map(point => point.value);
-        const min = Math.min(...values, 0);
-        const max = Math.max(...values, 1);
-        const range = max - min || 1;
-
-        return history.map((point, index) => {
-            const x = (index / Math.max(1, history.length - 1)) * width;
-            const y = height - ((point.value - min) / range) * height;
-
-            return `${x},${y}`;
-        }).join(' ');
-    }
-
-    function chartArea(history, width = 600, height = 150) {
-        const points = chartPoints(history, width, height);
-
-        if (!points) return '';
-
-        return `0,${height} ${points} ${width},${height}`;
-    }
-
-    function currentTime() {
-        return lastUpdate
-            ? lastUpdate.toLocaleTimeString()
-            : '--:--:--';
-    }
-
-    let cpuPercent = $derived(metrics?.cpu ?? 0);
-
-    let memoryPercent = $derived(
-        percentage(metrics?.memoryUsed ?? 0, metrics?.memoryTotal ?? 1)
-    );
-
-    let diskPercent = $derived(
-        percentage(metrics?.diskUsed ?? 0, metrics?.diskTotal ?? 1)
-    );
 </script>
 
 <svelte:head>
-    <title>Pulse — Operations Dashboard</title>
+    <title>Pulse — Threat Intelligence</title>
+    <meta
+        name="description"
+        content="Cyber Threat Intelligence Dashboard"
+    />
 </svelte:head>
 
-<div class="app-shell">
-
-    <!-- Sidebar -->
-
+<div class="layout">
     <aside class="sidebar">
         <div class="brand">
-            <div class="brand-icon">
-                <span>✦</span>
-            </div>
-
+            <div class="brand-icon">P</div>
             <div>
-                <h1>pulse<span>.</span></h1>
-                <small>OPERATIONS</small>
+                <strong>PULSE</strong>
+                <span>THREAT INTEL</span>
             </div>
         </div>
 
-        <div class="sidebar-section">
-            <span class="section-label">MONITORING</span>
+        <div class="nav-label">WORKSPACE</div>
 
-            <a class="nav-item active" href="#overview">
-                <span>◫</span>
-                Overview
-            </a>
+        <nav>
+            <button
+                class:active={page === 'overview'}
+                onclick={() => page = 'overview'}
+            >
+                <span>▦</span> Overview
+            </button>
 
-            <a class="nav-item" href="#resources">
-                <span>▤</span>
-                Resources
-            </a>
+            <button
+                class:active={page === 'vulnerabilities'}
+                onclick={() => page = 'vulnerabilities'}
+            >
+                <span>◈</span> Vulnerabilities
+            </button>
 
-            <a class="nav-item" href="#network">
-                <span>⌁</span>
-                Network
-            </a>
-
-            <a class="nav-item" href="#requests">
-                <span>⌘</span>
-                Requests
-            </a>
-        </div>
+            <button
+                class:active={page === 'sources'}
+                onclick={() => page = 'sources'}
+            >
+                <span>⌘</span> Data Sources
+            </button>
+        </nav>
 
         <div class="sidebar-bottom">
-            <div class="server-card">
-                <div class="server-heading">
-                    <span class:online={apiOnline} class="status-dot"></span>
-                    <span>API SERVER</span>
-                </div>
-
-                <strong>{apiOnline ? 'Operational' : 'Unavailable'}</strong>
-                <small>localhost:8080</small>
+            <div class="connection">
+                <span class="online-dot"></span>
+                Backend connection
             </div>
-
-            <div class="sidebar-footer">
-                <span class="avatar">P</span>
-                <div>
-                    <strong>Pulse Monitor</strong>
-                    <small>Dashboard v1.0</small>
-                </div>
-            </div>
+            <small>Pulse Threat Intel v0.1</small>
         </div>
     </aside>
 
-    <!-- Main content -->
-
-    <main class="main-content" id="overview">
-
+    <main>
         <header class="topbar">
             <div>
-                <div class="breadcrumb">Monitoring / <strong>Overview</strong></div>
-                <h2>System overview</h2>
-                <p class="subtitle">Real-time infrastructure monitoring</p>
+                <div class="breadcrumb">WORKSPACE / PULSE</div>
+                <h1>
+                    {#if page === 'overview'}
+                        Overview
+                    {:else if page === 'vulnerabilities'}
+                        Vulnerabilities
+                    {:else}
+                        Data Sources
+                    {/if}
+                </h1>
             </div>
 
             <div class="topbar-right">
-                <div class="live-indicator">
-                    <span class:online={apiOnline} class="status-dot"></span>
-                    {apiOnline ? 'LIVE' : 'OFFLINE'}
+                <div class="live-status">
+                    <span class="online-dot"></span>
+                    Live monitoring
                 </div>
 
-                <div class="update-time">
-                    <span>LAST UPDATE</span>
-                    <strong>{currentTime()}</strong>
-                </div>
-
-                <button class="refresh-button" onclick={refresh} title="Refresh">
-                    ↻
+                <button class="refresh-button" onclick={refresh}>
+                    ↻ Refresh
                 </button>
             </div>
         </header>
 
         {#if error}
             <div class="error-banner">
-                <span>⚠</span>
-                API connection failed: {error}
+                <strong>API connection error:</strong> {error}
             </div>
         {/if}
 
-        {#if !metrics}
-            <div class="loading">
-                <div class="loader"></div>
-                <p>Connecting to monitoring API...</p>
-            </div>
-        {:else}
+        {#if page === 'overview'}
+            <section class="content">
+                <div class="welcome">
+                    <div>
+                        <h2>Threat Intelligence Overview</h2>
+                        <p>
+                            Monitor vulnerabilities and security intelligence
+                            from your aggregated sources.
+                        </p>
+                    </div>
 
-            <!-- Resource cards -->
+                    <div class="updated">
+                        <span class="online-dot"></span>
+                        {lastUpdated
+                            ? `Updated ${lastUpdated.toLocaleTimeString('pt-PT')}`
+                            : 'Waiting for data'}
+                    </div>
+                </div>
 
-            <section class="section" id="resources">
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-label">TOTAL VULNERABILITIES</div>
+                        <div class="stat-value">
+                            {overview.vulnerabilities}
+                        </div>
+                        <div class="stat-footer">Stored in database</div>
+                    </div>
+
+                    <div class="stat-card danger-card">
+                        <div class="stat-label">KNOWN EXPLOITED</div>
+                        <div class="stat-value">
+                            {overview.exploited}
+                        </div>
+                        <div class="stat-footer">CISA KEV entries</div>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-label">SECURITY NEWS</div>
+                        <div class="stat-value">{overview.news}</div>
+                        <div class="stat-footer">Collected articles</div>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-label">SOFTWARE RELEASES</div>
+                        <div class="stat-value">{overview.releases}</div>
+                        <div class="stat-footer">Tracked releases</div>
+                    </div>
+                </div>
+
                 <div class="section-heading">
                     <div>
-                        <h3>System resources</h3>
-                        <p>Current resource utilization</p>
+                        <h2>Recent vulnerabilities</h2>
+                        <p>Latest entries stored by the collectors</p>
                     </div>
 
-                    <span class="live-label">● LIVE DATA</span>
+                    <button
+                        class="text-button"
+                        onclick={() => page = 'vulnerabilities'}
+                    >
+                        View all →
+                    </button>
                 </div>
 
-                <div class="resource-grid">
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>CVE</th>
+                                <th>VENDOR / PRODUCT</th>
+                                <th>SEVERITY</th>
+                                <th>EXPLOITED</th>
+                                <th>DATE</th>
+                            </tr>
+                        </thead>
 
-                    <article class="card resource-card">
-                        <div class="card-top">
-                            <div class="metric-icon purple">◈</div>
-                            <span class="metric-label">PROCESSOR</span>
+                        <tbody>
+                            {#each vulnerabilities.slice(0, 10) as vuln}
+                                <tr>
+                                    <td class="cve-id">
+                                        {vuln.cveId}
+                                    </td>
+                                    <td>
+                                        <strong>{vuln.vendor || '—'}</strong>
+                                        <small>{vuln.product || vuln.description}</small>
+                                    </td>
+                                    <td>
+                                        <span class="severity {severityClass(vuln.severity)}">
+                                            {vuln.severity}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        {#if vuln.exploited}
+                                            <span class="exploited">YES</span>
+                                        {:else}
+                                            <span class="muted">NO</span>
+                                        {/if}
+                                    </td>
+                                    <td>{formatDate(vuln.publishedAt)}</td>
+                                </tr>
+                            {:else}
+                                <tr>
+                                    <td colspan="5" class="empty">
+                                        {loading
+                                            ? 'Loading vulnerabilities...'
+                                            : 'No vulnerabilities collected yet.'}
+                                    </td>
+                                </tr>
+                            {/each}
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="section-heading">
+                    <div>
+                        <h2>Data sources</h2>
+                        <p>Collector health and synchronization status</p>
+                    </div>
+
+                    <button
+                        class="text-button"
+                        onclick={() => page = 'sources'}
+                    >
+                        View sources →
+                    </button>
+                </div>
+
+                <div class="source-grid">
+                    {#each sources as source}
+                        <div class="source-card">
+                            <div>
+                                <strong>{source.name}</strong>
+                                <small>
+                                    {source.lastSuccess
+                                        ? `Last success: ${formatDate(source.lastSuccess)}`
+                                        : 'No successful collection'}
+                                </small>
+                            </div>
+
+                            <span class="source-status {source.status}">
+                                {source.status}
+                            </span>
                         </div>
-
-                        <div class="resource-value">
-                            <strong>{metrics.cpu.toFixed(1)}</strong>
-                            <span>%</span>
+                    {:else}
+                        <div class="empty">
+                            No sources registered yet.
                         </div>
-
-                        <div class="progress-track">
-                            <div class="progress-fill purple-fill"
-                                style={`width:${cpuPercent}%`}></div>
-                        </div>
-
-                        <div class="card-footer">
-                            <span>CPU utilization</span>
-                            <strong>{cpuPercent.toFixed(1)}%</strong>
-                        </div>
-                    </article>
-
-                    <article class="card resource-card">
-                        <div class="card-top">
-                            <div class="metric-icon blue">▥</div>
-                            <span class="metric-label">MEMORY</span>
-                        </div>
-
-                        <div class="resource-value">
-                            <strong>{metrics.memoryUsed.toFixed(1)}</strong>
-                            <span>GB</span>
-                        </div>
-
-                        <div class="progress-track">
-                            <div class="progress-fill blue-fill"
-                                style={`width:${memoryPercent}%`}></div>
-                        </div>
-
-                        <div class="card-footer">
-                            <span>Of {metrics.memoryTotal} GB</span>
-                            <strong>{memoryPercent.toFixed(1)}%</strong>
-                        </div>
-                    </article>
-
-                    <article class="card resource-card">
-                        <div class="card-top">
-                            <div class="metric-icon orange">▱</div>
-                            <span class="metric-label">STORAGE</span>
-                        </div>
-
-                        <div class="resource-value">
-                            <strong>{metrics.diskUsed.toFixed(1)}</strong>
-                            <span>GB</span>
-                        </div>
-
-                        <div class="progress-track">
-                            <div class="progress-fill orange-fill"
-                                style={`width:${diskPercent}%`}></div>
-                        </div>
-
-                        <div class="card-footer">
-                            <span>Of {metrics.diskTotal} GB</span>
-                            <strong>{diskPercent.toFixed(1)}%</strong>
-                        </div>
-                    </article>
-
-                    <article class="card resource-card uptime-card">
-                        <div class="card-top">
-                            <div class="metric-icon green">◷</div>
-                            <span class="metric-label">UPTIME</span>
-                        </div>
-
-                        <div class="uptime-value">
-                            {formatUptime(metrics.uptimeSeconds)}
-                        </div>
-
-                        <div class="uptime-decoration">
-                            <span class="status-dot online"></span>
-                            System running normally
-                        </div>
-
-                        <div class="card-footer">
-                            <span>Since startup</span>
-                            <strong>Active</strong>
-                        </div>
-                    </article>
-
+                    {/each}
                 </div>
             </section>
 
-            <!-- Charts -->
-
-            <section class="chart-grid">
-
-                <article class="card chart-card">
-                    <div class="chart-header">
-                        <div>
-                            <h3>CPU utilization</h3>
-                            <p>Processor usage over time</p>
-                        </div>
-
-                        <div class="chart-current purple-text">
-                            {metrics.cpu.toFixed(1)}%
-                        </div>
+        {:else if page === 'vulnerabilities'}
+            <section class="content">
+                <div class="welcome">
+                    <div>
+                        <h2>Vulnerability database</h2>
+                        <p>
+                            Browse and search collected CVEs.
+                        </p>
                     </div>
+                </div>
 
-                    <div class="chart-legend">
-                        <span class="legend-dot purple-dot"></span>
-                        CPU Usage
-                    </div>
+                <div class="filters">
+                    <input
+                        type="search"
+                        placeholder="Search CVE, vendor or product..."
+                        bind:value={search}
+                    />
 
-                    <div class="chart-container">
-                        <svg viewBox="0 0 600 150" preserveAspectRatio="none">
-                            <defs>
-                                <linearGradient id="cpuGradient" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stop-color="#9b87ff" stop-opacity=".28"/>
-                                    <stop offset="100%" stop-color="#9b87ff" stop-opacity="0"/>
-                                </linearGradient>
-                            </defs>
+                    <label class="filter-checkbox">
+                        <input type="checkbox" bind:checked={exploitedOnly} />
+                        Exploited only
+                    </label>
 
-                            {#each [0, 1, 2, 3] as line}
-                                <line x1="0" x2="600"
-                                    y1={line * 50} y2={line * 50}
-                                    stroke="#292c3a" stroke-dasharray="4 5"/>
+                    <span class="result-count">
+                        {filteredVulnerabilities.length} results
+                    </span>
+                </div>
+
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>CVE</th>
+                                <th>VENDOR / PRODUCT</th>
+                                <th>SEVERITY</th>
+                                <th>CVSS</th>
+                                <th>EXPLOITED</th>
+                                <th>DATE</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            {#each filteredVulnerabilities as vuln}
+                                <tr>
+                                    <td class="cve-id">
+                                        <a
+                                            href={vuln.reference}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            {vuln.cveId}
+                                        </a>
+                                    </td>
+                                    <td>
+                                        <strong>{vuln.vendor || '—'}</strong>
+                                        <small>
+                                            {vuln.product || vuln.description}
+                                        </small>
+                                    </td>
+                                    <td>
+                                        <span class="severity {severityClass(vuln.severity)}">
+                                            {vuln.severity}
+                                        </span>
+                                    </td>
+                                    <td>{vuln.cvss ?? '—'}</td>
+                                    <td>
+                                        {#if vuln.exploited}
+                                            <span class="exploited">YES</span>
+                                        {:else}
+                                            <span class="muted">NO</span>
+                                        {/if}
+                                    </td>
+                                    <td>{formatDate(vuln.publishedAt)}</td>
+                                </tr>
+                            {:else}
+                                <tr>
+                                    <td colspan="6" class="empty">
+                                        No matching vulnerabilities.
+                                    </td>
+                                </tr>
                             {/each}
-
-                            <polygon
-                                points={chartArea(metrics.cpuHistory)}
-                                fill="url(#cpuGradient)"/>
-
-                            <polyline
-                                points={chartPoints(metrics.cpuHistory)}
-                                fill="none"
-                                stroke="#9b87ff"
-                                stroke-width="3"
-                                stroke-linecap="round"
-                                stroke-linejoin="round"/>
-                        </svg>
-                    </div>
-
-                    <div class="chart-axis">
-                        <span>24 samples</span>
-                        <span>Latest</span>
-                    </div>
-                </article>
-
-                <article class="card chart-card">
-                    <div class="chart-header">
-                        <div>
-                            <h3>Network throughput</h3>
-                            <p>Incoming network traffic</p>
-                        </div>
-
-                        <div class="chart-current blue-text">
-                            {formatMbps(metrics.networkInMbps)}
-                        </div>
-                    </div>
-
-                    <div class="chart-legend">
-                        <span class="legend-dot blue-dot"></span>
-                        Download
-                    </div>
-
-                    <div class="chart-container">
-                        <svg viewBox="0 0 600 150" preserveAspectRatio="none">
-                            <defs>
-                                <linearGradient id="networkGradient" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stop-color="#55aaff" stop-opacity=".25"/>
-                                    <stop offset="100%" stop-color="#55aaff" stop-opacity="0"/>
-                                </linearGradient>
-                            </defs>
-
-                            {#each [0, 1, 2, 3] as line}
-                                <line x1="0" x2="600"
-                                    y1={line * 50} y2={line * 50}
-                                    stroke="#292c3a" stroke-dasharray="4 5"/>
-                            {/each}
-
-                            <polygon
-                                points={chartArea(metrics.networkHistory)}
-                                fill="url(#networkGradient)"/>
-
-                            <polyline
-                                points={chartPoints(metrics.networkHistory)}
-                                fill="none"
-                                stroke="#55aaff"
-                                stroke-width="3"
-                                stroke-linecap="round"
-                                stroke-linejoin="round"/>
-                        </svg>
-                    </div>
-
-                    <div class="chart-axis">
-                        <span>24 samples</span>
-                        <span>Latest</span>
-                    </div>
-                </article>
-
+                        </tbody>
+                    </table>
+                </div>
             </section>
 
-            <!-- Network and requests -->
-
-            <section class="bottom-grid">
-
-                <article class="card detail-card" id="network">
-                    <div class="section-heading compact">
-                        <div>
-                            <h3>Network activity</h3>
-                            <p>Current traffic throughput</p>
-                        </div>
-                        <span class="metric-icon blue">⌁</span>
+        {:else if page === 'sources'}
+            <section class="content">
+                <div class="welcome">
+                    <div>
+                        <h2>Data source monitoring</h2>
+                        <p>
+                            Monitor the health of external intelligence collectors.
+                        </p>
                     </div>
+                </div>
 
-                    <div class="traffic-row">
-                        <div class="traffic-icon download">↓</div>
-                        <div class="traffic-info">
-                            <span>Incoming</span>
-                            <strong>{formatMbps(metrics.networkInMbps)}</strong>
+                <div class="source-grid expanded">
+                    {#each sources as source}
+                        <div class="source-card">
+                            <div>
+                                <strong>{source.name}</strong>
+                                <small>
+                                    Last checked: {formatDate(source.lastChecked)}
+                                </small>
+                                <small>
+                                    Last successful run: {formatDate(source.lastSuccess)}
+                                </small>
+                                <small>
+                                    Items collected: {source.itemsCollected}
+                                </small>
+
+                                {#if source.lastError}
+                                    <small class="error-text">
+                                        {source.lastError}
+                                    </small>
+                                {/if}
+                            </div>
+
+                            <span class="source-status {source.status}">
+                                {source.status}
+                            </span>
                         </div>
-                        <span class="traffic-direction">DOWNLOAD</span>
-                    </div>
-
-                    <div class="traffic-row">
-                        <div class="traffic-icon upload">↑</div>
-                        <div class="traffic-info">
-                            <span>Outgoing</span>
-                            <strong>{formatMbps(metrics.networkOutMbps)}</strong>
+                    {:else}
+                        <div class="empty">
+                            No data sources registered.
                         </div>
-                        <span class="traffic-direction">UPLOAD</span>
-                    </div>
-                </article>
-
-                <article class="card detail-card" id="requests">
-                    <div class="section-heading compact">
-                        <div>
-                            <h3>HTTP requests</h3>
-                            <p>API request statistics</p>
-                        </div>
-                        <span class="metric-icon purple">⌘</span>
-                    </div>
-
-                    <div class="request-total">
-                        {formatNumber(traffic?.totalRequests)}
-                        <span>Total requests</span>
-                    </div>
-
-                    <div class="request-stats">
-                        <div>
-                            <span class="stat-indicator green-dot"></span>
-                            <span>In progress</span>
-                            <strong>{formatNumber(traffic?.incomingNow)}</strong>
-                        </div>
-
-                        <div>
-                            <span class="stat-indicator purple-dot"></span>
-                            <span>Requests / sec</span>
-                            <strong>{metrics.requestsPerSec.toFixed(1)}</strong>
-                        </div>
-                    </div>
-                </article>
-
+                    {/each}
+                </div>
             </section>
-
-            <footer class="dashboard-footer">
-                <span>✦ PULSE MONITORING</span>
-                <span>Auto-refresh: 2.5 seconds</span>
-                <span>API: localhost:8080</span>
-            </footer>
-
         {/if}
+
+        <footer>
+            PULSE THREAT INTELLIGENCE
+            <span>
+                {lastUpdated
+                    ? `Last synchronization: ${lastUpdated.toLocaleTimeString('pt-PT')}`
+                    : 'Waiting for synchronization'}
+            </span>
+        </footer>
     </main>
 </div>
