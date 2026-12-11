@@ -3,39 +3,68 @@
     let releases = $state([]);
     let loading = $state(false);
     let error = $state('');
-
-    let releaseSearch = $state('');
+    let search = $state('');
     let selectedProject = $state('');
     let showPrereleases = $state(true);
+    let expandedProject = $state(null);
 
-    let lastUpdated = $state(null);
+    let projects = $derived.by(() => {
+        const grouped = new Map();
 
-    let projects = $derived(
-        [...new Set(releases.map(r => r.project))].sort()
-    );
+        for (const release of releases) {
+            if (!grouped.has(release.project)) {
+                grouped.set(release.project, []);
+            }
 
-    let filteredReleases = $derived(
-        releases.filter(release => {
-            const search = releaseSearch.trim().toLowerCase();
+            grouped.get(release.project).push(release);
+        }
+
+        return [...grouped.entries()]
+            .map(([name, items]) => ({
+                name,
+                releases: items.sort(
+                    (a, b) =>
+                        new Date(b.publishedAt) -
+                        new Date(a.publishedAt)
+                )
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    });
+
+    let filteredProjects = $derived(
+        projects.filter(project => {
+            const query = search.trim().toLowerCase();
 
             const matchesSearch =
-                !search ||
-                release.project.toLowerCase().includes(search) ||
-                release.version.toLowerCase().includes(search) ||
-                release.title.toLowerCase().includes(search) ||
-                release.description.toLowerCase().includes(search);
+                !query ||
+                project.name.toLowerCase().includes(query) ||
+                project.releases.some(r =>
+                    `${r.version} ${r.title} ${r.description}`
+                        .toLowerCase()
+                        .includes(query)
+                );
 
             const matchesProject =
                 !selectedProject ||
-                release.project === selectedProject;
+                project.name === selectedProject;
 
             const matchesPrerelease =
-                showPrereleases || !release.isPrerelease;
+                showPrereleases ||
+                project.releases.some(r => !r.isPrerelease);
 
             return matchesSearch &&
                    matchesProject &&
                    matchesPrerelease;
-        })
+        }).map(project => ({
+            ...project,
+            releases: showPrereleases
+                ? project.releases
+                : project.releases.filter(r => !r.isPrerelease)
+        }))
+    );
+
+    let totalReleases = $derived(
+        releases.filter(r => showPrereleases || !r.isPrerelease).length
     );
 
     async function loadReleases() {
@@ -56,44 +85,32 @@
             }
 
             releases = data;
-            lastUpdated = new Date();
-
         } catch (err) {
-            error = `Failed to load releases: ${err.message}`;
+            error = err.message;
         } finally {
             loading = false;
         }
     }
 
     function formatDate(value) {
-        if (!value) return 'Unknown date';
+        if (!value) return 'Unknown';
 
         const date = new Date(value);
 
-        if (Number.isNaN(date.getTime())) {
-            return 'Unknown date';
-        }
+        if (Number.isNaN(date.getTime())) return 'Unknown';
 
-        return date.toLocaleString('en-GB', {
+        return date.toLocaleDateString('en-GB', {
             year: 'numeric',
             month: 'short',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit'
+            day: 'numeric'
         });
     }
 
-    function truncateDescription(value, maxLength = 220) {
-        if (!value) return 'No description available.';
-
-        const clean = value.trim();
-
-        if (clean.length <= maxLength) return clean;
-
-        return clean.slice(0, maxLength).trimEnd() + '...';
+    function toggleProject(name) {
+        expandedProject =
+            expandedProject === name ? null : name;
     }
 
-    // Initial load only.
     loadReleases();
 </script>
 
@@ -101,8 +118,8 @@
 
     <header class="releases-header">
         <div>
-            <h1> Software Releases</h1>
-            <p> Latest releases from monitored software projects.</p>
+            <h1>Software Releases</h1>
+            <p>Latest versions of monitored software.</p>
         </div>
 
         <button
@@ -116,56 +133,46 @@
 
     <div class="release-stats">
         <div class="stat-card">
-            <span class="stat-label">Total releases</span>
-            <strong>{releases.length}</strong>
-        </div>
-
-        <div class="stat-card">
-            <span class="stat-label">Projects monitored</span>
+            <span>Total projects</span>
             <strong>{projects.length}</strong>
         </div>
 
         <div class="stat-card">
-            <span class="stat-label">Filtered results</span>
-            <strong>{filteredReleases.length}</strong>
+            <span>Total releases</span>
+            <strong>{totalReleases}</strong>
+        </div>
+
+        <div class="stat-card">
+            <span>Showing</span>
+            <strong>{filteredProjects.length}</strong>
         </div>
     </div>
 
     <div class="release-filters">
-
         <input
             type="search"
-            placeholder="Search project, version..."
-            bind:value={releaseSearch}
-            class="search-input"
+            placeholder="Search project or version..."
+            bind:value={search}
         />
 
-        <select
-            bind:value={selectedProject}
-            class="project-select"
-        >
+        <select bind:value={selectedProject}>
             <option value="">All projects</option>
 
-            {#each projects as project}
-                <option value={project}>{project}</option>
+            {#each projects as project (project.name)}
+                <option value={project.name}>
+                    {project.name}
+                </option>
             {/each}
         </select>
 
-        <label class="prerelease-filter">
+        <label>
             <input
                 type="checkbox"
                 bind:checked={showPrereleases}
             />
             Include prereleases
         </label>
-
     </div>
-
-    {#if lastUpdated}
-        <p class="last-updated">
-            Last updated: {lastUpdated.toLocaleTimeString('en-GB')}
-        </p>
-    {/if}
 
     {#if error}
         <div class="error-message">
@@ -174,75 +181,98 @@
         </div>
     {/if}
 
-    {#if loading && releases.length === 0}
-        <div class="empty-state">
-            Loading releases...
+    <div class="projects-panel">
+
+        <div class="panel-header">
+            <span>PROJECT</span>
+            <span>LATEST VERSION</span>
         </div>
 
-    {:else if filteredReleases.length === 0}
-        <div class="empty-state">
-            No releases found.
-        </div>
+        {#if loading && releases.length === 0}
+            <div class="empty-state">Loading releases...</div>
 
-    {:else}
-        <div class="releases-list">
+        {:else if filteredProjects.length === 0}
+            <div class="empty-state">No projects found.</div>
 
-            {#each filteredReleases as release}
-                <article class="release-card">
+        {:else}
+            <div class="projects-scroll">
 
-                    <div class="release-top">
+                {#each filteredProjects as project (project.name)}
+                    {@const latest = project.releases[0]}
 
-                        <div class="release-project">
-                            {release.project}
-                        </div>
+                    <div class="project-group">
 
-                        <div class="release-badges">
-                            {#if release.isPrerelease}
-                                <span class="badge prerelease">
-                                    Prerelease
-                                </span>
-                            {:else}
-                                <span class="badge stable">
-                                    Stable
-                                </span>
-                            {/if}
-                        </div>
-
-                    </div>
-
-                    <div class="release-title">
-                        <h2>{release.title || release.version}</h2>
-                        <span class="release-version">
-                            {release.version}
-                        </span>
-                    </div>
-
-                    <p class="release-description">
-                        {truncateDescription(release.description)}
-                    </p>
-
-                    <footer class="release-footer">
-
-                        <span class="release-date">
-                            {formatDate(release.publishedAt)}
-                        </span>
-
-                        <a
-                            href={release.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="release-link"
+                        <button
+                            class="project-row"
+                            class:expanded={expandedProject === project.name}
+                            onclick={() => toggleProject(project.name)}
                         >
-                            View release ↗
-                        </a>
+                            <div class="project-info">
+                                <span class="chevron">
+                                    {expandedProject === project.name ? '▾' : '›'}
+                                </span>
 
-                    </footer>
+                                <span class="project-name">
+                                    {project.name}
+                                </span>
+                            </div>
 
-                </article>
-            {/each}
+                            <div class="version-info">
+                                <span class="version">
+                                    {latest?.version || 'Unknown'}
+                                </span>
 
-        </div>
-    {/if}
+                                {#if latest?.isPrerelease}
+                                    <span class="badge prerelease">
+                                        Pre-release
+                                    </span>
+                                {:else}
+                                    <span class="badge stable">
+                                        Stable
+                                    </span>
+                                {/if}
+                            </div>
+                        </button>
+
+                        {#if expandedProject === project.name}
+                            <div class="release-details">
+
+                                {#each project.releases as release (release.url)}
+                                    <div class="release-entry">
+
+                                        <div class="release-entry-main">
+                                            <strong>{release.version}</strong>
+
+                                            <span>
+                                                {release.title}
+                                            </span>
+
+                                            <small>
+                                                {formatDate(release.publishedAt)}
+                                            </small>
+                                        </div>
+
+                                        <a
+                                            href={release.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            View ↗
+                                        </a>
+
+                                    </div>
+                                {/each}
+
+                            </div>
+                        {/if}
+
+                    </div>
+                {/each}
+
+            </div>
+        {/if}
+
+    </div>
 
 </section>
 
@@ -256,12 +286,12 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        gap: 16px;
-        margin-bottom: 24px;
+        margin-bottom: 22px;
+        gap: 15px;
     }
 
     .releases-header h1 {
-        margin: 0 0 6px;
+        margin: 0 0 5px;
         font-size: 1.6rem;
     }
 
@@ -271,123 +301,156 @@
     }
 
     .refresh-button {
-        padding: 9px 16px;
+        padding: 9px 15px;
         border: 1px solid var(--border-color, #374151);
         border-radius: 7px;
         background: var(--card-background, #1f2937);
         color: inherit;
         cursor: pointer;
-    }
-
-    .refresh-button:disabled {
-        opacity: 0.5;
-        cursor: wait;
     }
 
     .release-stats {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        gap: 14px;
-        margin-bottom: 22px;
+        gap: 12px;
+        margin-bottom: 20px;
     }
 
     .stat-card {
-        padding: 17px;
-        border: 1px solid var(--border-color, #374151);
-        border-radius: 9px;
-        background: var(--card-background, #1f2937);
         display: flex;
         flex-direction: column;
         gap: 8px;
+        padding: 15px;
+        border: 1px solid var(--border-color, #374151);
+        border-radius: 8px;
+        background: var(--card-background, #1f2937);
     }
 
-    .stat-label {
-        font-size: 0.85rem;
+    .stat-card span {
+        font-size: .82rem;
         color: var(--muted-color, #9ca3af);
     }
 
     .stat-card strong {
-        font-size: 1.5rem;
+        font-size: 1.4rem;
     }
 
     .release-filters {
         display: flex;
-        align-items: center;
-        gap: 12px;
         flex-wrap: wrap;
-        margin-bottom: 12px;
+        gap: 12px;
+        margin-bottom: 16px;
+        align-items: center;
     }
 
-    .search-input,
-    .project-select {
+    .release-filters input[type="search"],
+    .release-filters select {
         padding: 10px 12px;
         border: 1px solid var(--border-color, #374151);
         border-radius: 7px;
         background: var(--card-background, #1f2937);
         color: inherit;
-        font-size: 0.9rem;
     }
 
-    .search-input {
+    .release-filters input[type="search"] {
         flex: 1;
         min-width: 180px;
     }
 
-    .project-select {
-        min-width: 170px;
-    }
-
-    .prerelease-filter {
+    .release-filters label {
         display: flex;
-        align-items: center;
         gap: 7px;
-        font-size: 0.85rem;
+        align-items: center;
+        font-size: .85rem;
         color: var(--muted-color, #9ca3af);
-        cursor: pointer;
     }
 
-    .last-updated {
-        color: var(--muted-color, #9ca3af);
-        font-size: 0.78rem;
-        margin: 0 0 14px;
-    }
-
-    .releases-list {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-    }
-
-    .release-card {
-        padding: 17px;
+    .projects-panel {
         border: 1px solid var(--border-color, #374151);
         border-radius: 9px;
+        overflow: hidden;
         background: var(--card-background, #1f2937);
     }
 
-    .release-top,
-    .release-title,
-    .release-footer {
+    .panel-header {
+        display: flex;
+        justify-content: space-between;
+        padding: 12px 17px;
+        background: rgba(128, 128, 128, .06);
+        border-bottom: 1px solid var(--border-color, #374151);
+        color: var(--muted-color, #9ca3af);
+        font-size: .72rem;
+        font-weight: 700;
+        letter-spacing: .06em;
+    }
+
+    .projects-scroll {
+        max-height: 480px;
+        overflow-y: auto;
+        scrollbar-width: thin;
+    }
+
+    .project-group {
+        border-bottom: 1px solid var(--border-color, #374151);
+    }
+
+    .project-group:last-child {
+        border-bottom: none;
+    }
+
+    .project-row {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        width: 100%;
+        min-height: 53px;
+        padding: 10px 17px;
+        border: none;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        text-align: left;
         gap: 12px;
     }
 
-    .release-project {
-        font-size: 0.82rem;
-        font-weight: 600;
-        color: var(--muted-color, #9ca3af);
+    .project-row:hover,
+    .project-row.expanded {
+        background: rgba(128, 128, 128, .08);
     }
 
-    .release-badges {
+    .project-info,
+    .version-info {
         display: flex;
-        gap: 6px;
+        align-items: center;
+        gap: 11px;
+        min-width: 0;
+    }
+
+    .project-name {
+        font-size: .9rem;
+        font-weight: 600;
+    }
+
+    .chevron {
+        width: 12px;
+        color: var(--muted-color, #9ca3af);
+        font-size: 1.1rem;
+    }
+
+    .version-info {
+        justify-content: flex-end;
+        flex-shrink: 0;
+    }
+
+    .version {
+        font-family: monospace;
+        color: #93c5fd;
+        font-size: .85rem;
     }
 
     .badge {
-        font-size: 0.7rem;
-        padding: 4px 8px;
+        font-size: .68rem;
+        padding: 4px 7px;
         border-radius: 5px;
         font-weight: 600;
     }
@@ -402,93 +465,88 @@
         background: #713f12;
     }
 
-    .release-title {
-        justify-content: flex-start;
-        flex-wrap: wrap;
-        margin-top: 12px;
+    .release-details {
+        padding: 4px 17px 12px 42px;
+        background: rgba(128, 128, 128, .04);
     }
 
-    .release-title h2 {
-        font-size: 1.05rem;
-        margin: 0;
+    .release-entry {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 0;
+        border-bottom: 1px solid var(--border-color, #374151);
     }
 
-    .release-version {
+    .release-entry:last-child {
+        border-bottom: none;
+    }
+
+    .release-entry-main {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .release-entry-main strong {
         font-family: monospace;
-        font-size: 0.85rem;
-        color: #93c5fd;
+        font-size: .85rem;
     }
 
-    .release-description {
+    .release-entry-main span,
+    .release-entry-main small {
         color: var(--muted-color, #9ca3af);
-        font-size: 0.88rem;
-        line-height: 1.6;
-        white-space: pre-line;
+        font-size: .78rem;
         overflow-wrap: anywhere;
-        margin: 13px 0;
     }
 
-    .release-footer {
-        padding-top: 12px;
-        border-top: 1px solid var(--border-color, #374151);
-    }
-
-    .release-date {
-        font-size: 0.78rem;
-        color: var(--muted-color, #9ca3af);
-    }
-
-    .release-link {
+    .release-entry a {
         color: #60a5fa;
         text-decoration: none;
-        font-size: 0.85rem;
-        font-weight: 600;
-    }
-
-    .release-link:hover {
-        text-decoration: underline;
+        font-size: .8rem;
+        white-space: nowrap;
     }
 
     .empty-state {
-        padding: 40px 20px;
+        padding: 35px;
         text-align: center;
         color: var(--muted-color, #9ca3af);
-        border: 1px dashed var(--border-color, #374151);
-        border-radius: 9px;
     }
 
     .error-message {
-        padding: 14px;
-        margin-bottom: 16px;
-        border: 1px solid #991b1b;
-        border-radius: 7px;
+        padding: 12px;
+        margin-bottom: 14px;
         color: #fca5a5;
     }
 
-    .error-message button {
-        margin-left: 12px;
-        cursor: pointer;
-    }
-
-    @media (max-width: 650px) {
+    @media (max-width: 600px) {
         .release-stats {
             grid-template-columns: 1fr;
         }
 
         .releases-header {
             align-items: flex-start;
-            flex-direction: column;
         }
 
         .release-filters {
-            align-items: stretch;
             flex-direction: column;
+            align-items: stretch;
         }
 
-        .search-input,
-        .project-select {
+        .release-filters input[type="search"],
+        .release-filters select {
             width: 100%;
             box-sizing: border-box;
+        }
+
+        .projects-scroll {
+            max-height: 400px;
+        }
+
+        .badge {
+            display: none;
         }
     }
 </style>
