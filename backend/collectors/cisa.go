@@ -158,7 +158,7 @@ func (c *CISACollector) Collect(ctx context.Context, db *sql.DB) (retErr error) 
 				source,
 				reference_url
 			)
-			VALUES (?, ?, 'UNKNOWN', TRUE, ?, 'cisa-kev', ?)
+			VALUES (?, ?, 'UNKNOWN', TRUE, NULL, 'cisa-kev', ?)
 			ON CONFLICT(cve_id) DO UPDATE SET
 				exploited = TRUE,
 				updated_at = CURRENT_TIMESTAMP
@@ -218,7 +218,7 @@ func (c *CISACollector) Collect(ctx context.Context, db *sql.DB) (retErr error) 
 	}
 
 	if err := tx.Commit(); err != nil {
-		return c.recordFailure(db, fmt.Errorf("commit KEV transaction: %w", err))
+		return fmt.Errorf("commit KEV transaction: %w", err)
 	}
 
 	_, err = db.ExecContext(ctx, `
