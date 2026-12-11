@@ -5,6 +5,8 @@
 
     let page = $state('overview');
 
+
+
     let overview = $state({
         vulnerabilities: 0,
         exploited: 0,
@@ -16,6 +18,8 @@
     let sources = $state([]);
 
     let search = $state('');
+    let searchTimer;
+    let searching = $state(false);
     let exploitedOnly = $state(false);
 
     let loading = $state(true);
@@ -99,10 +103,32 @@
     onMount(() => {
         refresh();
 
-        const interval = setInterval(refresh, 5000);
+        const interval = setInterval(refresh, 2 * 60 * 60 * 1000);
 
         return () => clearInterval(interval);
     });
+
+    async function searchVulnerabilities() {
+        const params = new URLSearchParams({
+            limit: "100"
+        });
+
+        if (search.trim()) {
+            params.set("search", search.trim());
+        }
+
+        vulnerabilities = await fetchJSON(
+            `/api/vulnerabilities?${params.toString()}`
+        );
+    }
+
+    function handleSearch() {
+        clearTimeout(searchTimer);
+
+        searchTimer = setTimeout(() => {
+            searchVulnerabilities().catch(console.error);
+        }, 300);
+    }
 </script>
 
 <svelte:head>
@@ -251,6 +277,16 @@
                     >
                         View all →
                     </button>
+                </div>
+
+                <div class="search-container">
+                    <input
+                        type="search"
+                        bind:value={search}
+                        oninput={handleSearch}
+                        placeholder="Search CVE, vendor or product..."
+                        class="search-input"
+                    />
                 </div>
 
                 <div class="table-container">

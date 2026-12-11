@@ -85,7 +85,7 @@ func (s *Server) vulnerabilities(w http.ResponseWriter, r *http.Request) {
         query += " AND v.exploited = TRUE"
     }
 
-    query += " ORDER BY v.published_at DESC LIMIT ?"
+    query += " ORDER BY v.published_at DESC NULLS LAST, v.cve_id DESC LIMIT ?"
     args = append(args, limit)
 
     rows, err := s.db.QueryContext(r.Context(), query, args...)
