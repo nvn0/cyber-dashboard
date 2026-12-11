@@ -1,0 +1,15 @@
+services:
+  backend:
+    build: ./backend
+    container_name: cyber-backend
+    restart: unless-stopped
+    expose:
+      - "8080"
+
+  frontend:
+    build: ./frontend
+    container_name: cyber-frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
