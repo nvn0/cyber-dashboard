@@ -1,5 +1,6 @@
 
 <script>
+    import Releases from './Releases.svelte';
     import { onMount } from 'svelte';
     import './style.css';
 
@@ -142,9 +143,9 @@
 <div class="layout">
     <aside class="sidebar">
         <div class="brand">
-            <div class="brand-icon">P</div>
+            <div class="brand-icon">CTI</div>
             <div>
-                <strong>PULSE</strong>
+                <strong>CYBER</strong>
                 <span>THREAT INTEL</span>
             </div>
         </div>
@@ -167,11 +168,19 @@
             </button>
 
             <button
+                class:active={page === 'releases'}
+                onclick={() => page = 'releases'}
+            >
+                <span>↻</span> Releases
+            </button>
+
+            <button
                 class:active={page === 'sources'}
                 onclick={() => page = 'sources'}
             >
                 <span>⌘</span> Data Sources
             </button>
+
         </nav>
 
         <div class="sidebar-bottom">
@@ -192,6 +201,8 @@
                         Overview
                     {:else if page === 'vulnerabilities'}
                         Vulnerabilities
+                    {:else if page === 'releases'}
+                        Releases
                     {:else}
                         Data Sources
                     {/if}
@@ -462,51 +473,57 @@
                 </div>
             </section>
 
-        {:else if page === 'sources'}
-            <section class="content">
-                <div class="welcome">
-                    <div>
-                        <h2>Data source monitoring</h2>
-                        <p>
-                            Monitor the health of external intelligence collectors.
-                        </p>
+            {:else if page === 'releases'}
+                <Releases />
+
+            {:else if page === 'sources'}
+                <section class="content">
+                    <div class="welcome">
+                        <div>
+                            <h2>Data source monitoring</h2>
+                            <p>
+                                Monitor the health of external intelligence collectors.
+                            </p>
+                        </div>
                     </div>
-                </div>
 
-                <div class="source-grid expanded">
-                    {#each sources as source}
-                        <div class="source-card">
-                            <div>
-                                <strong>{source.name}</strong>
-                                <small>
-                                    Last checked: {formatDate(source.lastChecked)}
-                                </small>
-                                <small>
-                                    Last successful run: {formatDate(source.lastSuccess)}
-                                </small>
-                                <small>
-                                    Items collected: {source.itemsCollected}
-                                </small>
+                    <div class="source-grid expanded">
+                        {#each sources as source}
+                            <div class="source-card">
+                                <div>
+                                    <strong>{source.name}</strong>
 
-                                {#if source.lastError}
-                                    <small class="error-text">
-                                        {source.lastError}
+                                    <small>
+                                        Last checked: {formatDate(source.lastChecked)}
                                     </small>
-                                {/if}
-                            </div>
 
-                            <span class="source-status {source.status}">
-                                {source.status}
-                            </span>
-                        </div>
-                    {:else}
-                        <div class="empty">
-                            No data sources registered.
-                        </div>
-                    {/each}
-                </div>
-            </section>
-        {/if}
+                                    <small>
+                                        Last successful run: {formatDate(source.lastSuccess)}
+                                    </small>
+
+                                    <small>
+                                        Items collected: {source.itemsCollected}
+                                    </small>
+
+                                    {#if source.lastError}
+                                        <small class="error-text">
+                                            {source.lastError}
+                                        </small>
+                                    {/if}
+                                </div>
+
+                                <span class="source-status {source.status}">
+                                    {source.status}
+                                </span>
+                            </div>
+                        {:else}
+                            <div class="empty">
+                                No data sources registered.
+                            </div>
+                        {/each}
+                    </div>
+                </section>
+            {/if}
 
         <footer>
             PULSE THREAT INTELLIGENCE

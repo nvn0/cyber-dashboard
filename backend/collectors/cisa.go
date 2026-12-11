@@ -55,12 +55,7 @@ func NewCISACollector() *CISACollector {
 func (c *CISACollector) Collect(ctx context.Context, db *sql.DB) (retErr error) {
 	started := time.Now()
 
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodGet,
-		c.url,
-		nil,
-	)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {
 		return c.recordFailure(db, err)
 	}
@@ -75,10 +70,7 @@ func (c *CISACollector) Collect(ctx context.Context, db *sql.DB) (retErr error) 
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return c.recordFailure(
-			db,
-			fmt.Errorf("CISA returned HTTP %d", resp.StatusCode),
-		)
+		return c.recordFailure(db, fmt.Errorf("CISA returned HTTP %d", resp.StatusCode))
 	}
 
 	const maxResponseSize = 20 << 20 // 20 MiB
@@ -125,18 +117,12 @@ func (c *CISACollector) Collect(ctx context.Context, db *sql.DB) (retErr error) 
 			vuln.VendorProject == "" ||
 			vuln.Product == "" ||
 			vuln.ShortDescription == "" {
-			return c.recordFailure(db, fmt.Errorf(
-				"invalid vulnerability entry: %s",
-				vuln.CVEID,
-			))
+			return c.recordFailure(db, fmt.Errorf("invalid vulnerability entry: %s", vuln.CVEID))
 		}
 
 		dateAdded, err := time.Parse("2006-01-02", vuln.DateAdded)
 		if err != nil {
-			return c.recordFailure(db, fmt.Errorf(
-				"invalid dateAdded for %s: %w",
-				vuln.CVEID, err,
-			))
+			return c.recordFailure(db, fmt.Errorf("invalid dateAdded for %s: %w", vuln.CVEID, err))
 		}
 
 		dueDate, err := time.Parse("2006-01-02", vuln.DueDate)
@@ -243,12 +229,7 @@ func (c *CISACollector) Collect(ctx context.Context, db *sql.DB) (retErr error) 
 		return fmt.Errorf("update CISA source status: %w", err)
 	}
 
-	fmt.Printf(
-		"[CISA KEV] Catalog %s: %d vulnerabilities processed in %s\n",
-		catalog.CatalogVersion,
-		len(catalog.Vulnerabilities),
-		time.Since(started).Round(time.Millisecond),
-	)
+	fmt.Printf("[CISA KEV] Catalog %s: %d vulnerabilities processed in %s\n", catalog.CatalogVersion, len(catalog.Vulnerabilities), time.Since(started).Round(time.Millisecond))
 
 	return nil
 }

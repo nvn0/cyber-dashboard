@@ -17,5 +17,7 @@ func (s *Server) routes() http.Handler {
 	// Sources
 	mux.HandleFunc("GET /api/sources", s.sources)
 
+	mux.HandleFunc("/api/releases", s.releases)
+
 	return mux
 }
