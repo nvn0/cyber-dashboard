@@ -5,11 +5,17 @@ services:
     restart: unless-stopped
     expose:
       - "8080"
+    volumes:
+      - pulse-data:/data
 
   frontend:
     build: ./frontend
     container_name: cyber-frontend
+    restart: unless-stopped
     ports:
       - "5173:5173"
     depends_on:
       - backend
+
+volumes:
+  pulse-data:

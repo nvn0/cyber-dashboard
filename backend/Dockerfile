@@ -1,11 +1,21 @@
-FROM golang:1.27-alpine
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /app
 
-COPY go.mod ./
-COPY main.go ./
+COPY go.mod go.sum ./
+RUN go mod download
 
-RUN go build -o server .
+COPY . .
+
+RUN CGO_ENABLED=0 go build -o server .
+
+FROM alpine:3.22
+
+WORKDIR /app
+
+COPY --from=builder /app/server .
+
+RUN mkdir -p /data
 
 EXPOSE 8080
 
