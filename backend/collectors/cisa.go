@@ -9,9 +9,10 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"cyber-backend/config"
 )
 
-const cisaKEVURL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+
 
 type KEVCatalog struct {
 	CatalogVersion string          `json:"catalogVersion"`
@@ -45,7 +46,7 @@ func NewCISACollector() *CISACollector {
 		client: &http.Client{
 			Timeout: 30 * time.Second,
 		},
-		url: cisaKEVURL,
+		url: config.CISA_KEV_URL,
 	}
 }
 
