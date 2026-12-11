@@ -6,7 +6,7 @@ services:
     expose:
       - "8080"
     volumes:
-      - pulse-data:/data
+      - ./db-data:/data
 
   frontend:
     build: ./frontend
@@ -16,6 +16,3 @@ services:
       - "5173:5173"
     depends_on:
       - backend
-
-volumes:
-  pulse-data:

@@ -1,23 +1,33 @@
 package main
 
+
+// le dados do sqlite e para enviar para o front-end
+
 import (
     "encoding/json"
     "net/http"
     "strings"
     "fmt"
+    "log"
 )
 
 type Vulnerability struct {
-    CVEID       string `json:"cveId"`
-    Description string `json:"description"`
-    Severity    string `json:"severity"`
-    Exploited   bool   `json:"exploited"`
-    PublishedAt string `json:"publishedAt"`
-    Source      string `json:"source"`
-    Reference   string `json:"reference"`
-    Vendor      string `json:"vendor"`
-    Product     string `json:"product"`
+    CVEID       string   `json:"cveId"`
+    Description string   `json:"description"`
+    Severity    string   `json:"severity"`
+    CVSSScore   *float64 `json:"cvssScore"`
+    CVSSVersion string   `json:"cvssVersion"`
+    CVSSVector  string   `json:"cvssVector"`
+    Exploited   bool     `json:"exploited"`
+    PublishedAt string   `json:"publishedAt"`
+    ModifiedAt  string   `json:"modifiedAt"`
+    CWE         string   `json:"cwe"`
+    Source      string   `json:"source"`
+    Reference   string   `json:"reference"`
+    Vendor      string   `json:"vendor"`
+    Product     string   `json:"product"`
 }
+
 
 func (s *Server) vulnerabilities(w http.ResponseWriter, r *http.Request) {
     limit := 50
@@ -39,10 +49,15 @@ func (s *Server) vulnerabilities(w http.ResponseWriter, r *http.Request) {
             v.cve_id,
             v.description,
             v.severity,
+            v.cvss_score,
+            COALESCE(v.cvss_version, ''),
+            COALESCE(v.cvss_vector, ''),
             v.exploited,
             COALESCE(CAST(v.published_at AS TEXT), ''),
+            COALESCE(CAST(v.modified_at AS TEXT), ''),
+            COALESCE(v.cwe, ''),
             v.source,
-            v.reference_url,
+            COALESCE(v.reference_url, ''),
             COALESCE(k.vendor_project, ''),
             COALESCE(k.product, '')
         FROM vulnerabilities v
@@ -89,8 +104,13 @@ func (s *Server) vulnerabilities(w http.ResponseWriter, r *http.Request) {
             &v.CVEID,
             &v.Description,
             &v.Severity,
+            &v.CVSSScore,
+            &v.CVSSVersion,
+            &v.CVSSVector,
             &v.Exploited,
             &v.PublishedAt,
+            &v.ModifiedAt,
+            &v.CWE,
             &v.Source,
             &v.Reference,
             &v.Vendor,
@@ -98,6 +118,8 @@ func (s *Server) vulnerabilities(w http.ResponseWriter, r *http.Request) {
         )
 
         if err != nil {
+            log.Printf("[API] Scan failed at row %d (CVE: %s): %v", len(result)+1, v.CVEID, err)
+
             http.Error(w, "database scan failed", http.StatusInternalServerError)
             return
         }

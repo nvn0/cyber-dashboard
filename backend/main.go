@@ -1,5 +1,8 @@
 package main
 
+
+
+
 import (
 	"context"
 	"log"
@@ -8,10 +11,11 @@ import (
 
 	"cyber-backend/collectors"
 	"cyber-backend/database"
+	"cyber-backend/config"
 )
 
 func main() {
-	dbPath := "/data/threat-intel.db"
+	dbPath := config.DATABASE_Path
 
 	db, err := database.Open(dbPath)
 	if err != nil {
@@ -25,14 +29,33 @@ func main() {
 	collector := collectors.NewCISACollector()
 
 	go func() {
-		ctx, cancel := context.WithTimeout(
-			context.Background(), 2*time.Minute,
-		)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 
 		if err := collector.Collect(ctx, db); err != nil {
 			log.Printf("[CISA KEV] %v", err)
 		}
+	}()
+
+	nvdCollector := collectors.NewNVDCollector()
+
+	go func() {
+    // Initial enrichment
+    ctx := context.Background()
+
+    if err := nvdCollector.Collect(ctx, db); err != nil {
+        log.Printf("[NVD] Collection error: %v", err)
+    }
+
+    // Retry every 12 hours
+    ticker := time.NewTicker(12 * time.Hour)
+    defer ticker.Stop()
+
+    for range ticker.C {
+        if err := nvdCollector.Collect(ctx, db); err != nil {
+            log.Printf("[NVD] Collection error: %v", err)
+        }
+    }
 	}()
 
 	go func() {

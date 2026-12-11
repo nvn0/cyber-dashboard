@@ -4,16 +4,20 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS vulnerabilities (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     cve_id          TEXT NOT NULL UNIQUE,
-    description    TEXT NOT NULL DEFAULT '',
+    description     TEXT NOT NULL DEFAULT '',
     severity        TEXT NOT NULL DEFAULT 'UNKNOWN',
     cvss_score      REAL,
+    cvss_version    TEXT,
+    cvss_vector     TEXT,
+    cwe             TEXT,
     exploited       BOOLEAN NOT NULL DEFAULT FALSE,
     published_at    DATETIME,
+    source          TEXT NOT NULL,
+    reference_url   TEXT,
+    nvd_checked_at  TEXT,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     modified_at     DATETIME,
-    source           TEXT NOT NULL,
-    reference_url    TEXT,
-    created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_vuln_published

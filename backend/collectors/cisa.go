@@ -1,5 +1,7 @@
 package collectors
 
+// le dados da API e giarda no sqlite
+
 import (
 	"context"
 	"database/sql"
@@ -64,7 +66,7 @@ func (c *CISACollector) Collect(ctx context.Context, db *sql.DB) (retErr error) 
 	}
 
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "Pulse-Threat-Intel/1.0")
+	req.Header.Set("User-Agent", "Cyber-Threat-Intel/1.0")
 
 	resp, err := c.client.Do(req)
 	if err != nil {
